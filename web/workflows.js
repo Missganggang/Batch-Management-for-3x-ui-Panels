@@ -146,6 +146,56 @@
     el.querySelector('[data-remove]').onclick=()=>removePanel(ctx,panel);
   }
 
+  const syncPanel = (ctx, panel) => ctx.api(`/api/panels/${encodeURIComponent(panel.id)}/sync`, {method:'POST'});
+  const syncCounts = result => [['新增线路',result.added],['更新',result.updated],['移除',result.removed],['未变更',result.unchanged],['跳过',result.skipped]];
+
+  let syncingAllPanels = false;
+  async function syncAllPanels(ctx) {
+    const panels = ctx.state.panels.slice();
+    if (!panels.length || syncingAllPanels) return;
+    const rows = panels.map(panel => `<div class="wf-result"><div class="wf-spread"><strong>${esc(panel.name)}</strong>
+      <span data-sync-state>${badge('等待同步','neutral')}</span></div><p data-sync-detail hidden></p></div>`).join('');
+    const dialog = modal(ctx, '一键同步', 'refresh-cw',
+      `<p role="status">已同步 0 / ${panels.length}</p><div>${rows}</div>`,
+      '<button type="button" class="wf-button wf-primary" data-wf-close>完成</button>');
+    const status = dialog.querySelector('[role=status]');
+    const results = dialog.querySelectorAll('.wf-result');
+    const closeButtons = dialog.querySelectorAll('[data-wf-close]');
+    const queue = panels.entries();
+    let done = 0, failed = 0;
+    syncingAllPanels = true;
+    dialog.dataset.busy = '1';
+    closeButtons.forEach(button => { button.disabled = true; });
+    async function worker() {
+      for (const [index, panel] of queue) {
+        const state = results[index].querySelector('[data-sync-state]');
+        const detail = results[index].querySelector('[data-sync-detail]');
+        state.innerHTML = badge('同步中');
+        try {
+          const result = await syncPanel(ctx, panel);
+          const counts = syncCounts(result).map(([label, count]) => `${label} ${count ?? 0}`).join(' · ');
+          detail.textContent = [counts, ...list(result.warnings)].join('。');
+          state.innerHTML = badge('成功','good');
+        } catch (error) {
+          failed++;
+          state.innerHTML = badge('失败','fail');
+          detail.textContent = error.message || '同步失败';
+        }
+        detail.hidden = false;
+        done++;
+        status.textContent = `已同步 ${done} / ${panels.length} · 成功 ${done-failed} · 失败 ${failed}`;
+      }
+    }
+    try {
+      await Promise.all(Array.from({length:Math.min(3,panels.length)}, worker));
+      await ctx.refresh();
+    } finally {
+      syncingAllPanels = false;
+      delete dialog.dataset.busy;
+      closeButtons.forEach(button => { button.disabled = false; });
+    }
+  }
+
   function showSync(ctx,panel,initial={}) {
     if(!panel)return ctx.toast('找不到该面板','error');
     const el=modal(ctx,'同步面板数据','refresh-cw',
@@ -163,7 +213,7 @@
         const retry=document.createElement('button');retry.type='button';retry.className='wf-button';retry.textContent='重新同步';retry.onclick=run;
         status.append(reason,retry);return;
       }
-      const counts=[['新增线路',result.added],['更新',result.updated],['移除',result.removed],['未变更',result.unchanged],['跳过',result.skipped]];
+      const counts=syncCounts(result);
       const totals=[['入站',result.inbounds],['客户端',result.clients],['出站',result.outbounds],['路由规则',result.rules]];
       status.insertAdjacentHTML('beforeend',`<dl class="wf-sync-counts">${counts.map(([label,count])=>`<div><dt>${label}</dt><dd>${esc(count??0)}</dd></div>`).join('')}</dl><p class="wf-hint">${totals.map(([label,count])=>`${label} ${esc(count??0)}`).join(' · ')}</p>`);
       for(const warning of list(result.warnings)){
@@ -174,7 +224,7 @@
       if(el.dataset.busy==='1')return;
       el.dataset.busy='1';close.disabled=true;status.textContent='正在读取入站、客户端、出站和路由规则…';
       try{
-        const result=await ctx.api(`/api/panels/${encodeURIComponent(panel.id)}/sync`,{method:'POST'});
+        const result=await syncPanel(ctx,panel);
         display(result);
         await ctx.refresh();
       }catch(err){display(null,err.message);}
@@ -672,10 +722,11 @@
     const [title,subtitle,unit,icon,actionText,action]=info;
     const extraAction=page==='inbounds'?'inbound.expiry':page==='clients'?'client.expiry':null;
     const scoped=['inbounds','clients','outbounds','routes'].includes(page);
-    const transfers=page==='panels'?button(ctx,'备份数据','panel-export','download')+button(ctx,'恢复数据','panel-restore','archive-restore'):'';
+    const transfers=page==='panels'?button(ctx,'一键同步','sync-all','refresh-cw')+button(ctx,'备份数据','panel-export','download')+button(ctx,'恢复数据','panel-restore','archive-restore'):'';
     const headingBtns=`${transfers}${page==='routes'?button(ctx,'修正旧版线路路由','repair-routes','route'):''}${extraAction?button(ctx,'批量改期',extraAction,'calendar-days'):''}${action?button(ctx,page==='backups'?'一键备份全部':actionText,page==='backups'?'download-all':action,page==='backups'?'download':'plus',true):''}`;
     host.innerHTML=`<div class="wf-page"><div class="wf-heading"><div><h1>${esc(title)}</h1><p>${ctx.state.panels.length} 个面板</p></div><div class="wf-actions">${headingBtns}</div></div><div class="wf-banners" role="status"></div><section class="wf-surface"><div class="wf-subhead"><div class="wf-row"><h2>${esc(subtitle)}</h2><span class="wf-count" data-count></span></div>${page==='backups'?button(ctx,'选择面板','backup','list-checks'):''}</div>${page==='backups'?`<div class="wf-backup-help">${ctx.icon('database')}<div><b>3x-ui 数据库备份</b><p>单个面板下载数据库，多选或全部备份下载 ZIP 压缩包。</p></div></div>`:''}<div class="wf-toolbar"><label class="wf-search">${ctx.icon('search',15)}<input data-search type="search" placeholder="搜索${esc(unit)}" aria-label="搜索${esc(unit)}"></label>${scoped?`<select class="wf-select" data-filter aria-label="按面板筛选"><option value="">全部面板</option>${ctx.state.panels.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>`:''}</div><div data-list class="wf-loading">正在读取…</div><div data-pages></div></section></div>`;
     const root=host.querySelector('.wf-page'),listRoot=root.querySelector('[data-list]'),pag=root.querySelector('[data-pages]');
+    if(page==='panels')root.querySelector('[data-wf-open="sync-all"]').disabled=!ctx.state.panels.length;
     let rows=[],slice=0,ready=false;
     let tests;
     if (page==='outbounds') {
@@ -731,6 +782,7 @@
       }
       case 'panel-detail':return detail(ctx,ctx.state.panels.find(p=>p.id===params.panelId));
       case 'panel-sync':return showSync(ctx,ctx.state.panels.find(p=>p.id===params.panelId));
+      case 'sync-all':return syncAllPanels(ctx);
       case 'panel-remove':return removePanel(ctx,ctx.state.panels.find(p=>p.id===params.panelId));
       case 'backup':return backup(ctx,params.panelId);
       case 'panel-export':return transferPanels(ctx,false);

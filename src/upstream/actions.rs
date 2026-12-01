@@ -69,7 +69,7 @@ impl PanelApi {
                 "realitySettings":{"show":false,"xver":0,"target":target,"serverNames":names,
                     "privateKey":private_key,"shortIds":[&short_id[..16]],
                     "settings":{"publicKey":public_key,"serverName":names[0],"fingerprint":"chrome","spiderX":"/"}}},
-            "sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":false}
+            "sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true}
         });
         Ok(inbound)
     }

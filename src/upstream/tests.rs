@@ -56,6 +56,7 @@ async fn line_recovers_after_interrupted_template_save() {
         }))
         .route("/private/path/panel/api/server/scanRealityTarget",post(target_report))
         .route("/private/path/panel/api/inbounds/add",post(|s:Mock,Json(mut ib):Json<Value>|async move {
+            assert_eq!(ib["sniffing"], json!({"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true}));
             assert_eq!(ib["enable"],false);
             ib["id"]=json!(5);
             let mut s=s.lock().unwrap(); s.ib=ib.clone();s.inbounds_created+=1;ok(ib)
@@ -332,6 +333,7 @@ async fn reality_creation_uses_panel_keys_and_no_placeholder_clients() {
             .route(
                 "/private/path/panel/api/inbounds/add",
                 post(|Json(body): Json<Value>| async move {
+                    assert_eq!(body["sniffing"], json!({"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true}));
                     let stream = &body["streamSettings"];
                     assert_eq!(stream["network"], "tcp");
                     assert_eq!(stream["security"], "reality");

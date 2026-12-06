@@ -500,7 +500,7 @@ fn canonical_host(host: &str) -> Result<String> {
         .context("域名或 IP 地址无效")
 }
 
-fn parse_socks(raw: &str) -> Result<Value> {
+pub(crate) fn parse_socks(raw: &str) -> Result<Value> {
     let raw = raw.trim();
     ensure!(
         !raw.is_empty() && raw.len() <= 4096 && !raw.chars().any(char::is_control),

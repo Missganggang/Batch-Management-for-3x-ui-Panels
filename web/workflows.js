@@ -270,12 +270,12 @@
     const d=new Date(Number(value));
     return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,19);
   }
-  function expiryField(value,allowPaste) {
+  function expiryField(value,allowPaste,required=false) {
     const local=localDateTime(value);
     if (!allowPaste) return field('到期时间',input('expiry','',local.slice(0,16),'type="datetime-local"'),'使用当前设备时区，留空为永久有效。');
-    const typed=input('expiry','2027-04-22 12:36:10',local.replace('T',' '),'autocomplete="off" spellcheck="false"');
+    const typed=input('expiry','2027-04-22 12:36:10',local.replace('T',' '),'autocomplete="off" spellcheck="false"'+(required?' required':''));
     const picker=input('expiryPicker','',local,'type="datetime-local" step="1" aria-label="从日历选择到期时间" disabled');
-    return `<div class="wf-expiry-editor">${field('到期时间',typed,'也可粘贴 2026/12/4 18:01:13。按当前设备时区计算，留空为永久有效。')}
+    return `<div class="wf-expiry-editor">${field(required?'到期时间（必填）':'到期时间',typed,'也可粘贴 2026/12/4 18:01:13。按当前设备时区计算'+(required?'。':'，留空为永久有效。'))}
       <details><summary>从日历选择</summary>${picker}</details></div>`;
   }
   function bindExpiryPicker(form) {
@@ -713,6 +713,9 @@
     return fields.some(v=>String(v??'').toLowerCase().includes(query));
   }
   function render(page,host,ctx){
+    if(page==='socks5'){
+      return window.Socks5.render(host,ctx,{modal,bindForm,submitFooter,field,expiryField,bindExpiryPicker,localDateTime});
+    }
     if(page==='clients'){
       window.Clients.render(host,ctx,{open,modal,bindForm,submitFooter,operationResults});
       return;

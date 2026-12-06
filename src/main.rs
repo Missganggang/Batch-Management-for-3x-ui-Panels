@@ -4,6 +4,7 @@ mod lines;
 mod outbounds;
 mod panel_transfer;
 mod server;
+mod socks5;
 mod storage;
 mod sync;
 mod upstream;
@@ -106,6 +107,7 @@ async fn main() -> Result<()> {
         backup_slot: Semaphore::new(1),
     });
     let router = Router::new()
+        .merge(socks5::routes())
         .route("/api/panels", get(list_panels).post(add_panel))
         .route(
             "/api/panels/:id",

@@ -16,7 +16,7 @@ mod line;
 mod outbound_probe;
 mod reality;
 mod repair_reality;
-pub(crate) use line::share_link;
+pub(crate) use line::{parse_socks, share_link};
 pub(crate) use outbound_probe::ProbeMode;
 
 pub(crate) fn default_reality_target() -> String {

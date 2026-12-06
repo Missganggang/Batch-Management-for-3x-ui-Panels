@@ -4,7 +4,7 @@
   const icon = window.NexusIcon;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const groups = [
-    ['工作台', [['lines','线路管理','route'],['clients','客户端管理','users-round'],['panels','面板管理','server'],['backups','数据备份','database-backup']]],
+    ['工作台', [['lines','线路管理','route'],['clients','客户端管理','users-round'],['panels','面板管理','server'],['backups','数据备份','database-backup'],['socks5','第三方 SK5 管理','cable']]],
     ['高级管理', [['overview','面板概览','layout-dashboard'],['inbounds','入站管理','log-in'],['outbounds','出站管理','log-out'],['routes','路由管理','workflow'],['activity','操作记录','history']]]
   ];
   const pages = new Map(groups.flatMap(([,rows]) => rows.map(([id,label]) => [id,label])));
@@ -63,6 +63,17 @@
   }
   async function refresh() {
     const id=++requestId;
+    if (state.page==='socks5') {
+      const onSync = (busy,error='') => {
+        if (id!==requestId) return;
+        loading=busy;
+        state.error=error;
+        if (!busy && !error) state.updatedAt=Date.now();
+        renderShell();
+      };
+      await window.Workflows.render('socks5',main,{...ctx,onSync}).catch(()=>{});
+      return;
+    }
     if (state.page==='lines') {
       loading=false;
       renderShell();

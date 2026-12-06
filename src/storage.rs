@@ -60,6 +60,11 @@ pub async fn open(dir: &Path) -> Result<SqlitePool> {
         .await?;
     sqlx::raw_sql("
       CREATE TABLE IF NOT EXISTS panels(id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT UNIQUE NOT NULL, region TEXT NOT NULL, token BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS purchased_socks5(
+        id TEXT PRIMARY KEY, fingerprint BLOB NOT NULL UNIQUE, secret BLOB NOT NULL,
+        host TEXT NOT NULL, port INTEGER NOT NULL, platform TEXT NOT NULL, note TEXT NOT NULL,
+        expiry INTEGER NOT NULL CHECK(expiry > 0), revision INTEGER NOT NULL DEFAULT 0);
+      CREATE INDEX IF NOT EXISTS purchased_socks5_expiry ON purchased_socks5(expiry);
       CREATE TABLE IF NOT EXISTS history(id TEXT PRIMARY KEY, ts INTEGER NOT NULL, action TEXT NOT NULL, results TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS client_deletions(
         panel_id TEXT NOT NULL REFERENCES panels(id) ON DELETE CASCADE, client_id INTEGER NOT NULL,

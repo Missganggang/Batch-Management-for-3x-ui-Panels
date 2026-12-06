@@ -34,7 +34,9 @@
     return kind==='inbounds'?list(res.inbounds):res.config;
   }
   function modal(ctx,title,icon,body,footer='') {
-    document.querySelector('dialog.wf-dialog')?.close();
+    // The close event is queued. Remove the old form before reusing its id.
+    const previous=document.querySelector('dialog.wf-dialog');
+    if(previous){previous.close();previous.remove();}
     const el=document.createElement('dialog');
     el.className='wf-dialog';
     el.setAttribute('aria-labelledby','wf-dialog-title');

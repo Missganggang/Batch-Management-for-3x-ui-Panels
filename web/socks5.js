@@ -3,6 +3,47 @@
   const base = '/api/socks5';
   const pageSize = 12;
   const threeDays = 72 * 60 * 60 * 1000;
+  function excelRows(text) {
+    // Excel quotes fields containing newlines, tabs or literal quotes.
+    const rows = [];
+    let cells = [], value = '', quoted = false, closed = false, line = 1, start = 1;
+    const source = text.replace(/^\uFEFF/u,'').replace(/\r\n?/g,'\n');
+    for (let pos=0;pos<source.length;pos++) {
+      const ch = source[pos];
+      if (quoted) {
+        if (ch==='"' && source[pos+1]==='"') {value+='"';pos++;}
+        else if (ch==='"') {quoted=false;closed=true;}
+        else {value+=ch;if(ch==='\n') line++;}
+      } else if (ch==='\t' || ch==='\n') {
+        cells.push(value);value='';closed=false;
+        if (ch==='\n') {rows.push({line:start,cells});cells=[];start=++line;}
+      } else if (closed) {
+        throw Error(`第 ${start} 行的单元格引号后请用制表符分列。`);
+      } else if (ch==='"' && !value) {
+        quoted=true;
+      } else {
+        value+=ch;
+      }
+    }
+    if (quoted) throw Error(`第 ${start} 行的单元格缺少右引号。`);
+    cells.push(value);rows.push({line:start,cells});
+    const data = rows.filter(row=>row.cells.some(cell=>cell.trim()));
+    const first = data[0]?.cells.map(cell=>cell.trim().toLowerCase());
+    if (first && /^(socks5|sk5)(\s*地址)?$/.test(first[0]) && first[1]==='到期时间') data.shift();
+    return data;
+  }
+  function addressRows(text) {
+    return text.split(/\r\n?|\n/).map((value,index)=>({line:index+1,cells:[value.trim()]})).filter(row=>row.cells[0]);
+  }
+  function readImportRow(row, common) {
+    const [socks5, expiry='', platform='', note=''] = row.cells.map(value=>value.trim());
+    if (!socks5) throw Error('缺少 SOCKS5 地址。');
+    if (common) return {socks5,...common};
+    if (row.cells.length<2 || row.cells.length>4) throw Error('请按 SOCKS5、到期时间、购买平台、备注的顺序粘贴 2 至 4 列。');
+    if (!expiry) throw Error('缺少到期时间。');
+    const expiryTime = window.Lines.parseLocalExpiryValue(expiry);
+    return {socks5,expiryTime,platform,note};
+  }
   const scopes = [
     ['all', '全部代理', 'cable'], ['valid', '正常', 'circle-check'],
     ['soon', '3 天内到期', 'calendar-clock'], ['expired', '已到期', 'clock']
@@ -24,6 +65,7 @@
     host.replaceChildren(root);
     root.innerHTML = `<div class="wf-heading"><h1>第三方 SK5 管理</h1><div class="wf-actions">
       <button class="wf-button" data-act="refresh">${icon('refresh-cw')}刷新</button>
+      <button class="wf-button" data-act="import">${icon('layers')}批量添加</button>
       <button class="wf-button wf-primary" data-act="add">${icon('plus')}添加 SOCKS5</button></div></div>
       <div class="sk-scopes" role="group" aria-label="按到期状态筛选">${scopes.map(([key,label,glyph])=>`
         <button type="button" data-scope="${key}" aria-pressed="${key==='all'}"><span>${icon(glyph)}${label}</span><strong>—</strong></button>`).join('')}</div>
@@ -155,6 +197,71 @@
       });
       return dialog;
     }
+    function platformInput(value) {
+      return wf.field('购买平台（可选）',`<input name="platform" list="sk-platforms" maxlength="80" value="${esc(value || '')}" placeholder="输入或选择平台"><datalist id="sk-platforms">${platforms.map(p=>`<option value="${esc(p)}"></option>`).join('')}</datalist>`);
+    }
+    function sharedFields(form) {
+      return {platform:form.elements.platform.value.trim(),note:form.elements.note.value.trim(),expiryTime:window.Lines.parseLocalExpiry(form.elements.expiry)};
+    }
+    function importDialog() {
+      const fields = wf.field('录入方式',`<select name="mode"><option value="shared">每行一个地址 · 共用到期时间</option><option value="excel">从 Excel 粘贴 · 每条单独设置</option></select>`)
+        + `<label class="wf-field"><span data-input-label>SOCKS5 地址（每行一条）</span><textarea name="addresses" class="wf-code" rows="6" required autocomplete="off" spellcheck="false"></textarea></label>
+           <small class="wf-hint" data-input-hint></small><output class="wf-count" data-row-count aria-live="polite"></output>
+           <fieldset data-shared class="sk-shared">${wf.expiryField(null,true,true)}${platformInput('')}${noteControl('')}</fieldset>`;
+      const dialog = showForm('批量添加 SOCKS5','layers',fields,'批量添加',async form=>{
+        const common = form.elements.mode.value==='shared' ? sharedFields(form) : null;
+        const rows = importRows();
+        if (!rows.length || rows.length>500) throw Error('请填写 1 至 500 条记录。');
+        const items = rows.map(row=>{
+          try { return readImportRow(row,common); }
+          catch (error) { throw Error(`第 ${row.line} 行：${error.message}`); }
+        });
+        try {
+          await ctx.api(`${base}/import`,{method:'POST',body:{items}});
+        } catch(error) {
+          // The server numbers submitted items. Translate back to original input lines.
+          const match = /^第\s*(\d+)\s*行[：:]\s*(.*)$/s.exec(error.message);
+          const row = match && rows[Number(match[1])-1];
+          if (row) throw Error(`第 ${row.line} 行：${match[2]}`);
+          throw error;
+        }
+        return `已添加 ${items.length} 条代理`;
+      });
+      const form = dialog.querySelector('form'), {mode,addresses} = form.elements;
+      wf.bindExpiryPicker(form);
+      function importRows() {return (mode.value==='excel' ? excelRows : addressRows)(addresses.value);}
+      function preview() {
+        const count = form.querySelector('[data-row-count]');
+        const inlineError=form.querySelector('.wf-inline-error');
+        const submit = dialog.querySelector('[data-wf-submit]');
+        inlineError.textContent='';
+        try {
+          const rows=importRows();
+          count.textContent=`已识别 ${rows.length} 条记录 · 最多 500 条`;
+          if (rows.length>500) throw Error('每次最多添加 500 条。');
+          submit.disabled=!rows.length;
+        } catch(error) {
+          inlineError.textContent=error.message;
+          count.textContent='请检查粘贴的内容';
+          submit.disabled=true;
+        }
+      }
+      function showMode() {
+        const excel=mode.value==='excel';
+        const group=form.querySelector('[data-shared]');
+        group.disabled=group.hidden=excel;
+        form.querySelector('[data-input-label]').textContent=excel?'Excel 表格内容':'SOCKS5 地址（每行一条）';
+        form.querySelector('[data-input-hint]').textContent=excel
+          ? '按 SOCKS5、到期时间、购买平台、备注顺序复制单元格。支持带表头，后两列可留空。日期按当前设备时区读取。'
+          : '支持主机:端口、主机:端口:账号:密码和 socks5:// 地址。所有记录共用下方的到期时间、平台和备注。';
+        addresses.placeholder=excel?'SOCKS5\t到期时间\t购买平台\t备注\nproxy.example.com:1080\t2027-04-22 12:36:10\t平台 A\t订单号'
+          :'proxy-a.example.com:1080:账号:密码\nproxy-b.example.com:1080';
+        preview();
+      }
+      addresses.oninput=preview;
+      mode.onchange=showMode;
+      showMode();
+    }
     async function editor(summary) {
       let item;
       if (summary) {
@@ -166,10 +273,10 @@
         : '<textarea name="socks5" rows="3" required autocomplete="off" spellcheck="false" placeholder="proxy.example.com:1080:账号:密码"></textarea>';
       const fields = wf.field('SOCKS5 地址（必填）',proxyInput,item?'支持主机:端口、主机:端口:账号:密码和 socks5:// 地址。':'每行一个地址，支持主机:端口、主机:端口:账号:密码和 socks5:// 地址。多条记录共用下方的到期时间、平台及备注。')
         + wf.expiryField(item?.expiryTime,true,true)
-        + wf.field('购买平台（可选）',`<input name="platform" list="sk-platforms" maxlength="80" value="${esc(item?.platform || '')}" placeholder="输入或选择平台"><datalist id="sk-platforms">${platforms.map(p=>`<option value="${esc(p)}"></option>`).join('')}</datalist>`)
+        + platformInput(item?.platform)
         + noteControl(item?.note);
       const dialog = showForm(item?'编辑 SOCKS5':'添加 SOCKS5','cable',fields,item?'保存修改':'添加',async form=>{
-        const fields = {platform:form.elements.platform.value.trim(),note:form.elements.note.value.trim(),expiryTime:window.Lines.parseLocalExpiry(form.elements.expiry)};
+        const fields = sharedFields(form);
         const raw = form.elements.socks5.value.trim();
         if (!raw || !fields.expiryTime) throw Error('请填写 SOCKS5 地址和到期时间。');
         if (item) {
@@ -271,6 +378,7 @@
           case 'reset':
             $('[data-query]').value='';$('[data-platform]').value='';scope='all';page=0;selected.clear();return draw();
           case 'add': return await editor();
+          case 'import': return importDialog();
           case 'edit': btn.disabled=true;return await editor(item);
           case 'copy': btn.disabled=true;return await copy(item);
           case 'test': {

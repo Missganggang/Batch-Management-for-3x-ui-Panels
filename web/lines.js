@@ -56,22 +56,24 @@
       monthOptions('months') + '</fieldset>' + quotaField() + '</div>';
   }
 
-  function parseLocalExpiry(input) {
-    const value = input.value.trim();
+  function parseLocalExpiryValue(text) {
+    const value = text.trim();
     if (!value) return 0;
     const parts = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})\s+(\d{1,2}):(\d{2}):(\d{2})$/.exec(value);
     if (!parts) {
-      input.focus();
       throw Error('到期时间请输入完整的日期和时分秒，例如 2027-04-22 12:36:10 或 2026/12/4 18:01:13。');
     }
     const [year, month, day, hour, minute, second] = [parts[1], ...parts.slice(3)].map(Number);
     const date = new Date(year, month - 1, day, hour, minute, second);
     if (date.getTime() <= 0 || date.getFullYear() !== year || date.getMonth() + 1 !== month ||
         date.getDate() !== day || date.getHours() !== hour || date.getMinutes() !== minute || date.getSeconds() !== second) {
-      input.focus();
       throw Error('到期日期或时间无效，请检查年月日和时分秒。');
     }
     return date.getTime();
+  }
+  function parseLocalExpiry(input) {
+    try { return parseLocalExpiryValue(input.value); }
+    catch (error) { input.focus(); throw error; }
   }
 
   function bindLimits(form) {
@@ -561,6 +563,6 @@
     if(!page?.root.isConnected)page=createPage(host,ctx);
     await load(page);
   }
-  window.Lines={mount,share,quotaField,bindQuota,parseLocalExpiry};
+  window.Lines={mount,share,quotaField,bindQuota,parseLocalExpiry,parseLocalExpiryValue};
   setInterval(()=>{if(page?.root.isConnected&&!document.hidden&&!page.refreshing&&!page.creating&&!document.querySelector('dialog[open]'))load(page);},30000);
 })();

@@ -219,6 +219,8 @@
 .sk-state-soon {background:#fff3d9;color:#875712}
 .sk-state-expired {background:#fcebec;color:#a8484c}
 .sk-exact {margin:0;padding:0;border:0;min-width:0}
+.sk-shared {display:grid;gap:16px;margin:0;padding:0;border:0;min-width:0}
+.sk-shared[hidden] {display:none}
 .sk-page .wf-empty .wf-link {margin-top:7px}
 @media(max-width:760px) {
   .sk-scopes {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:14px}
